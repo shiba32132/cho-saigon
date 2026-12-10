@@ -3,6 +3,8 @@
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+import { DEF } from '../hooks/palette.js'
+
 // ---------- palette ----------
 const C = {
   k: '#2a1c14', s: '#e2a676', M: '#a0402a', h: '#ead48e', H: '#b8994d', a: '#2a1c14', A: '#d9d4cc',
@@ -11,6 +13,33 @@ const C = {
   r: '#d2452f', e: '#2f8f86', p: '#7a4fa0', u: '#3b6fb5', n: '#8a5a32', N: '#6a4024', d: '#3a3550',
   q: '#e07a2a', t: '#d8a24a', T: '#8a6a3a', i: '#f4b6c8', v: '#58b0a0', W: '#7fb6d8',
 }
+
+// ---------- characters stay clear of the chat's words ----------
+// Every color a person or animal wears keeps at least TEXT_GAP:1 contrast from the chat's text in the
+// mode it shows, so a passer-by behind a line of text never reads as part of it. By day the words are
+// near-black, so dark hair, legs and eyes are lifted (`lift`, baked into the art); at night the words are
+// near-white, so light shirts, skin and fur are dimmed by CSS (`nightRules`).
+const TEXT_GAP = 3
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+const lin = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const lum = hex => { const [r, g, b] = rgb(hex).map(lin); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+const mix = (a, b, t) => '#' + rgb(a).map((c, i) => Math.round((c + (rgb(b)[i] - c) * t) * 255).toString(16).padStart(2, '0')).join('')
+// the least mix of `hex` toward `to` that stands TEXT_GAP:1 from `text`
+function clear(hex, text, to) {
+  if (ratio(hex, text) >= TEXT_GAP) return hex
+  let lo = 0, hi = 1
+  for (let i = 0; i < 20; i++) { const t = (lo + hi) / 2; ratio(mix(hex, to, t), text) >= TEXT_GAP ? (hi = t) : (lo = t) }
+  return mix(hex, to, hi)
+}
+const DAY_TEXT = DEF.light.gray.anchors['text-primary'], NIGHT_TEXT = DEF.dark.gray.anchors['text-primary']
+const NIGHT = DEF.dark.gray.anchors['surface-0']
+const lift = hex => clear(hex, DAY_TEXT, '#ffffff')
+const dim = hex => clear(hex, NIGHT_TEXT, NIGHT)
+// the palette characters are drawn in
+const CC = Object.fromEntries(Object.entries(C).map(([k, v]) => [k, lift(v)]))
+// colors set on a person's wrapper (`--t` and friends), dimmed at night by `nightRules`
+const WORN = new Set()
 
 // One <path> per color from rows of characters; '.' is empty.
 function grid(rows, map = {}, ox = 0, oy = 0) {
@@ -72,7 +101,10 @@ const KID_LEGS = [['.ll..ll.', '.kk..kk.'], ['..llll..', '..kkkk..']]
 
 const legs = (frames, map, ox, oy) => `<g class="fa">${grid(frames[0], map, ox, oy)}</g><g class="fb">${grid(frames[1], map, ox, oy)}</g>`
 // Every body is drawn once in <defs>, colored by --t (top), --l (legs), --a (hair), and reused with <use>.
-const VAR = { t: 'var(--t)', l: 'var(--l)', a: 'var(--a)' }
+const VAR = { ...CC, t: 'var(--t)', l: 'var(--l)', a: 'var(--a)' }
+// a character's drawing, marked so the night rules can dim its light colors
+const DRAWN = []
+const pp = svg => (DRAWN.push(svg), `<g class="p">${svg}</g>`)
 const PEOPLE_DEFS = (() => {
   let d = ''
   for (const kind of ['hair', 'hat', 'bun']) {
@@ -84,11 +116,15 @@ const PEOPLE_DEFS = (() => {
   d += `<g id="kidF">${grid(KID, VAR, -4, -9)}</g><g id="kidB">${grid(KID_BACK, VAR, -4, -9)}</g><g id="kidT">${grid(KID.slice(0, 6), VAR, -4, -9)}</g>`
   d += `<g id="LA">${grid(LEGS[0], VAR, -5, -2)}</g><g id="LB">${grid(LEGS[1], VAR, -5, -2)}</g>`
   d += `<g id="KA">${grid(KID_LEGS[0], VAR, -4, -2)}</g><g id="KB">${grid(KID_LEGS[1], VAR, -4, -2)}</g>`
-  return d
+  // marked on each drawing, since a <use> copies the drawing and not what holds it
+  DRAWN.push(d)
+  return d.replaceAll('<g id="', '<g class="p" id="')
 })()
 const use = (id, cls = '') => `<use${cls ? ` class="${cls}"` : ''} href="#${id}"/>`
 // who: { f: front, b: back, walk: walking legs, stand: still legs, top: head+torso only (seated), wrap: sets the colors }
 function who(kind, t, l = C.d, a = C.a, dress = false) {
+  ;[t, l, a] = [t, l, a].map(lift)
+  WORN.add(`t:${t}`).add(`l:${l}`).add(`a:${a}`)
   const wrap = s => `<g style="--t:${t};--l:${l};--a:${a}">${s}</g>`
   if (kind === 'kid') return { f: use('kidF'), b: use('kidB'), walk: use('KA', 'fa') + use('KB', 'fb'), stand: use('KA'), top: use('kidT'), wrap, h: 9 }
   const k = kind + (dress ? 'D' : '')
@@ -98,13 +134,13 @@ const still = (p, x, y, flip = false) => at(x, y, p.wrap(p.f + p.stand), flip)
 const seated = (p, x, y, flip = false, stool = C.c) => at(x, y, grid(['cccc', 'c..c'], { c: stool }, -2, -2) + `<g transform="translate(0,-2)">${p.wrap(p.top)}</g>`, flip)
 
 // ---------- animals and things, facing right, feet on 0,0 ----------
-const DOG = (n = C.n) => grid(['.......NN.', 'n......nkn', '.nnnnnnnnk', '.nnnnnnn..'], { n }, -5, -6) +
-  legs([['.n.n..n.n.', '.n.n..n.n.'], ['..nn...nn.', '..nn...nn.']], { n }, -5, -2)
-const DOG_SLEEP = grid(['.NN.......', 'nnnnnnnnn.', 'nknnnnnnnn', '.nnnnnnnn.'], {}, -5, -4)
-const CAT = grid(['q....q.q', 'q....qqq', '.qqqqqkq', '.qqqqqq.'], {}, -4, -5) + legs([['.q.q.q.q'], ['..q.q.q.']], {}, -4, -1)
-const CHICK = grid(['....r.', '...zkq', 'z..zzz', 'zzzzzz', '.zzzz.'], {}, -3, -6) + legs([['..q.q.'], ['...qq.']], {}, -3, -1)
+const DOG = (n = C.n) => pp(grid(['.......NN.', 'n......nkn', '.nnnnnnnnk', '.nnnnnnn..'], { ...CC, n: lift(n) }, -5, -6) +
+  legs([['.n.n..n.n.', '.n.n..n.n.'], ['..nn...nn.', '..nn...nn.']], { ...CC, n: lift(n) }, -5, -2))
+const DOG_SLEEP = pp(grid(['.NN.......', 'nnnnnnnnn.', 'nknnnnnnnn', '.nnnnnnnn.'], CC, -5, -4))
+const CAT = pp(grid(['q....q.q', 'q....qqq', '.qqqqqkq', '.qqqqqq.'], CC, -4, -5) + legs([['.q.q.q.q'], ['..q.q.q.']], CC, -4, -1))
+const CHICK = pp(grid(['....r.', '...zkq', 'z..zzz', 'zzzzzz', '.zzzz.'], CC, -3, -6) + legs([['..q.q.'], ['...qq.']], CC, -3, -1))
 // small things drawn once in <defs> and reused
-const THING_DEFS = `<g id="pg">${grid(['..gk', 'gggq', '.q..'], {}, -2, -3)}</g><g id="fs">${grid(['xxxx.x', 'xkxxxx'], { x: '#7f949e' }, -3, -1)}</g>` +
+const THING_DEFS = `<g id="pg">${pp(grid(['..gk', 'gggq', '.q..'], CC, -2, -3))}</g><g id="fs">${grid(['xxxx.x', 'xkxxxx'], { x: '#7f949e' }, -3, -1)}</g>` +
   `<g id="bk">${grid(['.1212.', '212121', 'BBBBBB', 'BbBbBb', '.BBBB.'], { 1: 'var(--t)', 2: 'var(--l)' }, -3, -4)}</g>`
 const PIGEON = '<use href="#pg"/>'
 const FISH = '<use href="#fs"/>'
@@ -135,6 +171,9 @@ const bubble = (icon, h = 12) => {
 let css = ''
 let uid = 0
 const pct = p => `${+p.toFixed(2)}%`
+// an animation's delay, left out when there is none
+const wait = d => (d ? ` ${d}s` : '')
+const len = n => (n ? `${n}px` : '0')
 // An actor follows a track of [percent, x, y, facing] where facing is 'r', 'l' or 'u' (seen from behind)
 // for the leg of the trip that starts there. Bubbles and held things in `shows` ride along unflipped.
 function actor({ track, dur, delay = 0, front, back = '', shows = [], once = false }) {
@@ -142,14 +181,14 @@ function actor({ track, dur, delay = 0, front, back = '', shows = [], once = fal
   const [, x0, y0, f0] = track[0]
   let kt = '', kf = '', kv = '', kb = ''
   track.forEach(([p, x, y, f]) => {
-    kt += `${pct(p)}{transform:translate(${x - x0}px,${y - y0}px)}`
+    kt += `${pct(p)}{transform:translate(${len(x - x0)}${y === y0 ? '' : `,${len(y - y0)}`})}`
     kf += `${pct(p)}{transform:scaleX(${f === 'l' ? -1 : 1})}`
     kv += `${pct(p)}{opacity:${f === 'u' ? 0 : 1}}`
     kb += `${pct(p)}{opacity:${f === 'u' ? 1 : 0}}`
   })
   const runs = once ? '1 forwards' : 'infinite'
-  const lin = `${dur}s linear ${delay}s ${runs}`
-  const step = `${dur}s steps(1,end) ${delay}s ${runs}`
+  const lin = `${dur}s linear${wait(delay)} ${runs}`
+  const step = `${dur}s step-end${wait(delay)} ${runs}`
   css += `.t${id}{animation:t${id} ${lin}}@keyframes t${id}{${kt}}`
   const flips = new Set(track.map(([, , , f]) => f === 'l')).size > 1
   const hasBack = track.some(([, , , f]) => f === 'u')
@@ -210,12 +249,12 @@ function blink(svg, windows, dur, delay = 0) {
   const id = uid++
   let k = '0%{opacity:0}'
   windows.forEach(([a, b]) => { k += `${pct(a)}{opacity:1}${pct(b)}{opacity:0}` })
-  css += `.b${id}{opacity:0;animation:b${id} ${dur}s steps(1,end) ${delay}s infinite}@keyframes b${id}{${k}}`
+  css += `.b${id}{opacity:0;animation:b${id} ${dur}s step-end${wait(delay)} infinite}@keyframes b${id}{${k}}`
   return `<g class="b${id}">${svg}</g>`
 }
 function bob(svg, dy = 1, dur = 1.2, delay = 0) {
   const id = uid++
-  css += `.o${id}{animation:o${id} ${dur}s steps(1,end) ${delay}s infinite}@keyframes o${id}{50%{transform:translateY(${dy}px)}}`
+  css += `.o${id}{animation:o${id} ${dur}s step-end${wait(delay)} infinite}@keyframes o${id}{50%{transform:translateY(${dy}px)}}`
   return `<g class="o${id}">${svg}</g>`
 }
 // walk a straight line forever
@@ -318,7 +357,7 @@ function stories() {
     const D = 12
     s += blink(at(46, 52, bubble('money')), [[22, 40]], D) + blink(at(46, 52, bubble('heart')), [[86, 99]], D)
     const buyer = who('bun', C.i, C.d)
-    s += actor({ track: [[0, 102, 80, 'l'], [100, 102, 80, 'l']], dur: D, front: bob(buyer.f + buyer.stand),
+    s += actor({ track: [[0, 102, 80, 'l'], [100, 102, 80, 'l']], dur: D, front: bob(buyer.wrap(buyer.f + buyer.stand)),
       shows: [[bubble('ask'), [[2, 20]]], [bubble('angry'), [[42, 58]]], [bubble('dots'), [[60, 70]]]] })
     s += actor({ track: [[0, 96, 72, 'r'], [70, 96, 72, 'r'], [80, 52, 44, 'r'], [100, 52, 44, 'r']], dur: D, front: '', shows: [[BILL, [[70, 80]]]] })
     s += actor({ track: [[0, 52, 44, 'r'], [80, 52, 44, 'r'], [90, 96, 72, 'r'], [100, 96, 72, 'r']], dur: D, front: '', shows: [[BAG, [[80, 99]]]] })
@@ -422,7 +461,7 @@ function stories() {
   {
     const id = uid++
     css += `.h${id}{animation:h${id} 5s ease-in-out infinite alternate}@keyframes h${id}{from{transform:translateY(-1px)}to{transform:translateY(2px)}}`
-    const nan = grid(['AAA...........', 'AskstttttttlkK', '.ssMtttttttlk.'], { t: C.p, l: C.d, K: C.s }, -7, -3)
+    const nan = pp(grid(['AAA...........', 'AskstttttttlkK', '.ssMtttttttlk.'], { ...CC, t: lift(C.p), l: lift(C.d), K: C.s }, -7, -3))
     s += `<g transform="translate(436,268)"><g class="h${id}">${nan}${blink(bubble('zzz', 4), [[0, 60]], 6)}</g></g>`
   }
 
@@ -510,7 +549,7 @@ function stories() {
   // R. kids skipping rope (two turn it, one jumps)
   {
     const id = uid++
-    css += `.j${id}{animation:j${id} .8s steps(1,end) infinite}@keyframes j${id}{50%{transform:translateY(-4px)}}`
+    css += `.j${id}{animation:j${id} .8s step-end infinite}@keyframes j${id}{50%{transform:translateY(-4px)}}`
     const k1 = who('kid', C.D), k2 = who('kid', C.e), k3 = who('kid', C.y)
     const rope = blink(`<path d="M276 226 Q290 236 304 226" stroke="${C.k}" stroke-width="1" fill="none"/>`, [[0, 50]], 0.8) +
       blink(`<path d="M276 226 Q290 210 304 226" stroke="${C.k}" stroke-width="1" fill="none"/>`, [[50, 100]], 0.8)
@@ -569,6 +608,61 @@ function stories() {
   return s
 }
 
+// At night the words are near-white: dim each light color a character wears, fills and worn colors alike.
+function nightRules() {
+  const fills = new Set(DRAWN.join('').match(/#[0-9a-f]{6}/g))
+  let r = ''
+  for (const c of fills) if (dim(c) !== c) r += `.p [fill="${c}"]{fill:${dim(c)}}`
+  for (const w of WORN) {
+    const [slot, c] = w.split(':')
+    if (dim(c) !== c) r += `[style*="--${w}"]{--${slot}:${dim(c)}!important}`
+  }
+  return `@media (prefers-color-scheme: dark){${r}}`
+}
+
+// ---------- the cast you can pick up: a small layer of its own over the scene ----------
+// Each is drawn standing (calm), held up (held: white eyes, mouth wide open, arms up, shaking) and just
+// put down (happy: hops under a heart; dizzy: spiral eyes, sways under circling stars). Feet on 0,0.
+const FACE = {
+  held: ['..azzszz..', '..azkszk..', '..askkss..', '...skMs...'],
+  happy: ['..aasssa..', '..akkskk..', '..askssk..', '...sskks..'],
+  dizzy: ['..akzskz..', '..azkszk..', '..asssss..', '...ksks...'],
+}
+const ARMS_UP = ['s.tttttt.s', 's.tttttt.s', '..tttttt..']
+const CAST_WHO = { anh: ['hair', C.c, C.d, C.a], chi: ['bun', C.i, C.d, C.a, true], ong: ['hair', C.w, C.n, C.A] }
+function castPoses([kind, t, l, a, dress]) {
+  const map = { ...CC, t: lift(t), l: lift(l), a: lift(a) }
+  const body = dress ? DRESS : TORSO
+  const draw = (pose, torso, feet) => grid([...HEAD[kind].slice(0, 2), ...(FACE[pose] ?? HEAD[kind].slice(2)), ...torso, ...feet], map, -5, -12)
+  const star = (x, cls) => `<g class="${cls}">${grid(['.y.', 'yyy', '.y.'], CC, x, -17)}</g>`
+  return {
+    calm: draw('calm', body, LEGS[1]),
+    held: rect(-4, 0, 8, 1, '#000000', ' opacity=".25"') +
+      `<g transform="translate(0,-6)"><g class="sh">${draw('held', [...ARMS_UP, body[3]], LEGS[0])}${grid(['.W', 'WW'], CC, 5, -16)}</g></g>`,
+    happy: `<g class="hp">${draw('happy', body, LEGS[1])}${grid(['D.D', 'DDD', '.D.'], CC, -1, -17)}</g>`,
+    dizzy: `<g class="sw">${draw('dizzy', body, LEGS[1])}</g>${star(-6, 'st')}${star(3, 'st s2')}`,
+  }
+}
+const CAST = Object.fromEntries(Object.entries(CAST_WHO).map(([id, w]) => [id, castPoses(w)]))
+const CAST_CSS = 'svg{shape-rendering:crispEdges}' +
+  '.sh{animation:sh .4s step-end infinite}@keyframes sh{50%{transform:translateX(1px)}}' +
+  '.hp{animation:hp .6s step-end infinite}@keyframes hp{50%{transform:translateY(-3px)}}' +
+  '.sw{animation:sw 1s step-end infinite}@keyframes sw{50%{transform:translateX(-1px)}}' +
+  '.st{animation:st 1.2s step-end infinite}.s2{animation-delay:-.6s}' +
+  '@keyframes st{25%{transform:translate(4px,1px)}50%{transform:translate(8px,0)}75%{transform:translate(4px,-1px)}}' +
+  '@media (prefers-reduced-motion: reduce){*{animation:none}}'
+
+// ---------- the prompt box's frame: the top of a rounded border with a calico cat's ears on it ----------
+const EAR = ['...oo...', '..oqqo..', '..oqio..', '.oqiiwo.', '.oqiiwo.', 'oqqiiwwo', 'oqqwwwwo']
+const EAR_MAP = { o: '#5a3a22', q: C.q, w: '#f6f1e6', i: C.i, K: '#2a1c14' }
+const EARS_H = 32
+const EARS = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${EARS_H}">` +
+  '<style>.e{shape-rendering:crispEdges}.fr{stroke:#8a5a32}@media (prefers-color-scheme: dark){.fr{stroke:#c9a466}}</style>' +
+  '<rect class="fr" x="1%" y="29" width="98%" height="40" rx="12" fill="none" stroke-width="2"/>' +
+  `<svg x="7%" y="1" overflow="visible"><g class="e" transform="scale(4)">${grid(EAR, EAR_MAP)}</g></svg>` +
+  `<svg x="93%" y="1" overflow="visible"><g class="e" transform="translate(-32) scale(4)">` +
+  `${grid(EAR.map(r => [...r].reverse().join('').replaceAll('q', 'K')), EAR_MAP)}</g></svg></svg>`
+
 // ---------- assemble: one scene per mode ----------
 function build(mode) {
   MODE = mode
@@ -579,10 +673,11 @@ function build(mode) {
   const style = [
     'svg{shape-rendering:crispEdges}',
     '.bg{fill:#e6d7b6}.road{fill:#8c8578}.speck{fill:#cdbd99}',
-    '.fb{opacity:0}.fa{animation:fa .5s steps(1,end) infinite}.fb{animation:fb .5s steps(1,end) infinite}',
+    '.fb{opacity:0}.fa{animation:fa .5s step-end infinite}.fb{animation:fb .5s step-end infinite}',
     '@keyframes fa{0%{opacity:1}50%{opacity:0}}@keyframes fb{0%{opacity:0}50%{opacity:1}}',
     '@media (prefers-color-scheme: dark){.bg{fill:#2a2433}.road{fill:#1f1b26}.speck{fill:#352e40}.glow{opacity:.5}}',
     '@media (prefers-reduced-motion: reduce){*{animation:none}}',
+    nightRules(),
     css,
   ].join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">` +
@@ -596,8 +691,17 @@ writeFileSync(here + '../hooks/scene.ts',
   `// Generated by tools/build-scene.mjs: edit that file and rerun it.\n` +
   `// normal: the market's day. out: people clear the middle for the chat. back: they return (${OUT_DUR}s).\n` +
   `export const SCENE_MS = ${OUT_DUR * 1000}\n` +
-  Object.entries(SCENES).map(([k, v]) => `export const SCENE_${k.toUpperCase()} = ${JSON.stringify(v)}\n`).join(''))
+  Object.entries(SCENES).map(([k, v]) => `export const SCENE_${k.toUpperCase()} = ${JSON.stringify(v)}\n`).join('') +
+  `// The cast you can pick up, by pose (feet on 0,0, one unit a pixel), and the CSS their poses move by.\n` +
+  `export const CAST = ${JSON.stringify(CAST)}\n` +
+  `export const CAST_CSS = ${JSON.stringify(CAST_CSS)}\n` +
+  `// The prompt box's frame: a rounded top edge with calico cat ears, ${EARS_H}px tall.\n` +
+  `export const EARS_H = ${EARS_H}\n` +
+  `export const EARS = ${JSON.stringify(EARS)}\n`)
 for (const [k, v] of Object.entries(SCENES)) {
   writeFileSync(here + `preview-${k}.svg`, v)
   console.log(k, v.length)
 }
+// every character color stands TEXT_GAP:1 from the words in the mode it shows
+const worst = (text, f) => Math.min(...[...new Set(DRAWN.join('').match(/#[0-9a-f]{6}/g)), ...[...WORN].map(w => w.split(':')[1])].map(c => ratio(f(c), text)))
+console.log(`character contrast with the text: day ${worst(DAY_TEXT, c => c).toFixed(2)}, night ${worst(NIGHT_TEXT, dim).toFixed(2)}`)
