@@ -1,5 +1,5 @@
 {
   "name": "cho-saigon-local",
   "owner": { "name": "Shiba" },
-  "plugins": [{ "name": "cho-saigon", "source": "./", "version": "0.3.0" }]
+  "plugins": [{ "name": "cho-saigon", "source": "./", "version": "0.3.1" }]
 }
