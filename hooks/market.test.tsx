@@ -1,7 +1,8 @@
+import type { ThemeMessageRule, ThemeSetArgs } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { CALM, HOME, click, layer, pose } from './crowd.js'
-import { makeColors } from './make-colors.js'
+import { checkColors, makeColors } from './make-colors.js'
 import { DEF } from './palette.js'
 import { CAST, SCENE_MS } from './scene.js'
 
@@ -96,6 +97,33 @@ test('the scared face has white eyes and an open mouth; the backdrop draws whoev
   expect(String(cast?.props.source)).toContain(CAST.chi.held)
   await backdrop.unmount()
 })
+
+test('the person\'s message is a calico cat bubble, readable in both modes', async ($, on) => {
+  const sets: ThemeSetArgs[] = []
+  on('theme.set', (_, e) => (sets.push(e), { value: { isDrawn: true, requestId: 'r' } }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const look = sets.at(-1)
+  const rule = look?.style?.UserMessage as ThemeMessageRule
+  const vector = rule.fill?.vector
+  expect(vector?.slice).toEqual([36, 44, 34, 30])
+  expect(vector?.paths.length).toBeGreaterThan(4)
+  expect(rule.backgroundColor).toBe('bg-user-message')
+  expect(rule.color).toBe('text-user-message')
+  // The words stand at least 3:1 on the bubble in each mode, and the palette still paints.
+  const inputs = look?.colors?.inputs as Record<'light' | 'dark', Record<string, string>>
+  for (const mode of ['light', 'dark'] as const) {
+    expect(contrast(inputs[mode]['bg-user-message'] ?? '', inputs[mode]['text-user-message'] ?? '')).toBeGreaterThan(3)
+  }
+  expect(checkColors(look?.colors).filter(line => line.startsWith("Desktop won't paint"))).toEqual([])
+})
+
+const lum = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
 
 test('the theme colors paint on Desktop', () => {
   const { problems } = makeColors(DEF)

@@ -652,17 +652,6 @@ const CAST_CSS = 'svg{shape-rendering:crispEdges}' +
   '@keyframes st{25%{transform:translate(4px,1px)}50%{transform:translate(8px,0)}75%{transform:translate(4px,-1px)}}' +
   '@media (prefers-reduced-motion: reduce){*{animation:none}}'
 
-// ---------- the prompt box's frame: the top of a rounded border with a calico cat's ears on it ----------
-const EAR = ['...oo...', '..oqqo..', '..oqio..', '.oqiiwo.', '.oqiiwo.', 'oqqiiwwo', 'oqqwwwwo']
-const EAR_MAP = { o: '#5a3a22', q: C.q, w: '#f6f1e6', i: C.i, K: '#2a1c14' }
-const EARS_H = 32
-const EARS = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${EARS_H}">` +
-  '<style>.e{shape-rendering:crispEdges}.fr{stroke:#8a5a32}@media (prefers-color-scheme: dark){.fr{stroke:#c9a466}}</style>' +
-  '<rect class="fr" x="1%" y="29" width="98%" height="40" rx="12" fill="none" stroke-width="2"/>' +
-  `<svg x="7%" y="1" overflow="visible"><g class="e" transform="scale(4)">${grid(EAR, EAR_MAP)}</g></svg>` +
-  `<svg x="93%" y="1" overflow="visible"><g class="e" transform="translate(-32) scale(4)">` +
-  `${grid(EAR.map(r => [...r].reverse().join('').replaceAll('q', 'K')), EAR_MAP)}</g></svg></svg>`
-
 // ---------- assemble: one scene per mode ----------
 function build(mode) {
   MODE = mode
@@ -694,10 +683,7 @@ writeFileSync(here + '../hooks/scene.ts',
   Object.entries(SCENES).map(([k, v]) => `export const SCENE_${k.toUpperCase()} = ${JSON.stringify(v)}\n`).join('') +
   `// The cast you can pick up, by pose (feet on 0,0, one unit a pixel), and the CSS their poses move by.\n` +
   `export const CAST = ${JSON.stringify(CAST)}\n` +
-  `export const CAST_CSS = ${JSON.stringify(CAST_CSS)}\n` +
-  `// The prompt box's frame: a rounded top edge with calico cat ears, ${EARS_H}px tall.\n` +
-  `export const EARS_H = ${EARS_H}\n` +
-  `export const EARS = ${JSON.stringify(EARS)}\n`)
+  `export const CAST_CSS = ${JSON.stringify(CAST_CSS)}\n`)
 for (const [k, v] of Object.entries(SCENES)) {
   writeFileSync(here + `preview-${k}.svg`, v)
   console.log(k, v.length)

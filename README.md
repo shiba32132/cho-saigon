@@ -7,7 +7,7 @@ While text appears in the chat (you send a message, Claude runs a tool or replie
 - **shoo**: a faint button just above the prompt box sends the crowd out of the middle for 20 seconds, then they come back by themselves.
 - **Readable words**: every color a person or animal wears keeps at least 3:1 contrast from the chat's text in the mode it shows (dark hair and clothes are lifted by day, light ones dimmed at night), so passers-by never read as part of a line.
 - **Pick someone up**: three shoppers stand in the strips beside the chat. Click one to pick them up (wide white eyes, mouth open, shaking), then click anywhere on the market to put them down there: some hop happily under a heart, one is dizzy under circling stars for a moment. The app reports only clicks on the bare backdrop, never a held press or a drag, so it's click to pick up and click to put down.
-- **Cat ears**: a rounded top edge with a calico cat's ears (white, orange and black) sits on the prompt box. The app doesn't let a theme restyle the prompt box itself, so the frame is drawn just above it.
+- **Cat bubble**: your own messages sit in a rounded bubble with a calico cat's ears (white, orange and black patches) on top and a curled tail; mango by day, lantern brown at night.
 
 ## Install
 
@@ -42,7 +42,7 @@ To have the theme in every cloud session of a repository, add this to that repos
 
 ## Changing the scene
 
-The scene is generated: edit `tools/build-scene.mjs` and run `node tools/build-scene.mjs` to rewrite `hooks/scene.ts`. It also writes the pickable cast and the prompt box's ears, and prints each scene's length and how far the characters' colors stand from the text. `LEFT_SHIFT` and `CHAT_MID` near the top fit the layout to the app's sidebar and chat column.
+The scene is generated: edit `tools/build-scene.mjs` and run `node tools/build-scene.mjs` to rewrite `hooks/scene.ts`. It also writes the pickable cast, and prints each scene's length and how far the characters' colors stand from the text. `LEFT_SHIFT` and `CHAT_MID` near the top fit the layout to the app's sidebar and chat column.
 
 ## Checks
 

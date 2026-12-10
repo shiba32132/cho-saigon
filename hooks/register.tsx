@@ -1,17 +1,56 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ThemeSetArgs, Timer } from 'claude-code'
+import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs, Timer } from 'claude-code'
 
 import type { MarketMode } from '../types'
 import { CALM, click, layer } from './crowd.js'
 import { makeColors } from './make-colors.js'
 import { DEF } from './palette.js'
-import { EARS, EARS_H, SCENE_BACK, SCENE_MS, SCENE_NORMAL, SCENE_OUT } from './scene.js'
+import { SCENE_BACK, SCENE_MS, SCENE_NORMAL, SCENE_OUT } from './scene.js'
 
 // Warm market daylight, and a lantern-lit night market in dark mode.
-const { theme, problems } = makeColors(DEF)
+const made = makeColors(DEF)
+const { problems } = made
+// The person's bubble: mango by day, a lantern-lit brown at night (makeColors doesn't take these four).
+const theme = {
+  ...made.theme,
+  inputs: {
+    light: { ...made.theme.inputs.light, 'bg-user-message': '#f7d98b', 'text-user-message': '#2a1c14' },
+    dark: { ...made.theme.inputs.dark, 'bg-user-message': '#3d3226', 'text-user-message': '#f3ead8' },
+  },
+} as const
 
-const ink = '#2a1c14'
-const pixelBox = { radius: 0, borderWidth: 2, borderColor: ink, shadow: { x: 3, y: 3, blur: 0, color: '#2a1c1455' } } as const
+// The person's message as a calico cat: a rounded bubble with an orange-patched ear and a
+// black-patched ear on top and a curled tail at the bottom right. Cut in nine (`slice`: top, right,
+// bottom, left), the ears sit in the top corners and the tail in the bottom-right one, so they draw
+// once whatever the message's size; the outline is in the words' color so it shows in both modes.
+const BODY = 'M14 22H110A12 12 0 0 1 122 34V94A12 12 0 0 1 110 106H14A12 12 0 0 1 2 94V34A12 12 0 0 1 14 22Z'
+const EARS = 'M6 24L10 2L28 22ZM118 24L114 2L96 22Z'
+const TAIL = 'M120 100C131 100 137 94 137 84C137 78 132 76 128 78C131 82 131 92 120 92Z'
+const CAT_BUBBLE: ThemeMessageRule = {
+  backgroundColor: 'bg-user-message',
+  color: 'text-user-message',
+  paddingTop: 32,
+  paddingBottom: 14,
+  paddingLeft: 16,
+  paddingRight: 34,
+  shadow: { x: 3, y: 3, blur: 0, color: '#2a1c1455' },
+  fill: {
+    vector: {
+      viewBox: [140, 110],
+      slice: [36, 44, 34, 30],
+      paths: [
+        { d: EARS, color: '#f6f1e6' },
+        { d: 'M6 24L10 2L15 13L12 24Z', color: '#e07a2a' }, // orange patch
+        { d: 'M118 24L114 2L109 13L112 24Z', color: '#2a1c14' }, // black patch
+        { d: 'M11 21L12 10L22 21ZM113 21L112 10L102 21Z', color: '#f4b6c8' }, // inner ears
+        { d: TAIL, color: '#f6f1e6' },
+        { d: 'M137 84C137 78 132 76 128 78C129.5 80 130.5 82 130.8 84Z', color: '#e07a2a' }, // tail tip
+        { d: BODY, color: 'bg-user-message' },
+        { d: BODY + EARS + TAIL, strokeWidth: 2, color: 'text-user-message' },
+      ],
+    },
+  },
+}
 
 const BASE: ThemeSetArgs = {
   colors: theme,
@@ -23,7 +62,7 @@ const LOOK: ThemeSetArgs = {
   ...BASE,
   style: {
     Heading: { fontFamily: ['mono'], fontWeight: 'bold' },
-    UserMessage: { ...pixelBox, backgroundColor: '#f7d98b', color: ink, paddingX: 14, paddingY: 10 },
+    UserMessage: CAT_BUBBLE,
     // Claude's words sit straight on the market: the crowd steps aside while they appear.
     ToolUse: { fontFamily: ['mono'], radius: 0, paddingX: 8 },
   },
@@ -159,19 +198,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Above the prompt box: a faint button that shoos the crowd from the middle for a while, and the
-  // box's frame, a rounded top edge with a calico cat's ears.
+  // Above the prompt box: a faint button that shoos the crowd from the middle for a while.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.hasSurvey) {
       return next(e)
     }
-    const { Box, Button, Svg } = $.ui.resolve(e)
+    const { Button } = $.ui.resolve(e)
 
-    return (
-      <Box flexDirection="column">
-        <Button key="shoo" label="shoo" plain dimColor onPress={async () => { await clear($); await settle($, SHOO_MS) }} />
-        <Svg source={EARS} alt="Calico cat ears on the prompt box" height={EARS_H} />
-      </Box>
-    )
+    return <Button key="shoo" label="shoo" plain dimColor onPress={async () => { await clear($); await settle($, SHOO_MS) }} />
   })
 }
