@@ -1,6 +1,6 @@
 {
   "name": "cho-saigon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pixel-art Saigon market theme: stalls, shoppers and little street dramas behind the chat, clearing the middle while text appears",
   "types": "./types/index.d.ts"
 }
