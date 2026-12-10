@@ -169,12 +169,15 @@ export const register: Register = on => {
     // What plugins beneath draw (e.g. swarm-board's agent market) goes on top, whichever order they load in.
     const beneath = await next(e)
 
+    // The scene fills the window out of the flow; what plugins beneath draw stays in the flow, from the
+    // top-left, painted after it and so over it. (The engine refuses their node under a positioned Box.)
     return (
       <Box>
-        <Box width="100%" height="100%">
+        <Box position="absolute" top={0} left={0} right={0} bottom={0}>
           <Svg source={SCENES[shown]} alt={ALT[shown]} isInteractive />
           <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            <Svg source={layer(await read($, crowd))} alt="A few shoppers a click can pick up and put down" isInteractive />
+            {/* An image, not a frame: clicks reach ui.pointer anyway, and one frame (the scene) is enough. */}
+            <Svg source={layer(await read($, crowd))} alt="A few shoppers a click can pick up and put down" />
           </Box>
         </Box>
         {beneath}
