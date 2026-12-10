@@ -1,0 +1,5 @@
+{
+  "name": "cho-saigon-local",
+  "owner": { "name": "Shiba" },
+  "plugins": [{ "name": "cho-saigon", "source": "./" }]
+}
