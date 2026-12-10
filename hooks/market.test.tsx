@@ -93,8 +93,10 @@ test('the scared face has white eyes and an open mouth; the backdrop draws whoev
   const held = click(CALM, ...HOME.chi)
   on('state.get', (_, e, next) => ((e as { key: string }).key === 'crowd' ? ({ value: { value: held, version: 1 } } as never) : next(e)))
   const backdrop = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
-  const [, cast] = await backdrop.findAll({ type: 'Svg' })
-  expect(String(cast?.props.source)).toContain(CAST.chi.held)
+  // The cast is drawn in the scene's one Svg.
+  const svgs = await backdrop.findAll({ type: 'Svg' })
+  expect(svgs.length).toBe(1)
+  expect(String(svgs[0]?.props.source)).toContain(CAST.chi.held)
   await backdrop.unmount()
 })
 

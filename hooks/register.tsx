@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs, Timer } from 'claude-code'
 
-import type { MarketMode } from '../types'
+import type { Crowd, MarketMode } from '../types'
 import { CALM, click, layer } from './crowd.js'
 import { makeColors } from './make-colors.js'
+import { marketSvg, pollBusy } from './market.js'
 import { DEF } from './palette.js'
 import { SCENE_BACK, SCENE_MS, SCENE_NORMAL, SCENE_OUT } from './scene.js'
 
@@ -84,6 +85,35 @@ const HOLD_MS = 15_000
 
 const mode = atom({ plugin: 'cho-saigon', key: 'mode' } as const, 'normal')
 const crowd = atom({ plugin: 'cho-saigon', key: 'crowd' } as const, CALM)
+// The swarm's busy agent slots, or null with no swarm log (no agent market).
+const market = atom({ plugin: 'cho-saigon', key: 'market' } as const, null as string[] | null)
+
+// How often the swarm's log is checked for agents starting or finishing.
+const POLL_MS = 2_000
+
+// The whole backdrop as one SVG: the scene, the agent market in its top-left corner, and over both the cast
+// a click picks up. One document, so one frame: the scene's CSS and the cast's share no class names.
+export function backdrop(shown: MarketMode, people: Crowd, busy: readonly string[] | null) {
+  const scene = SCENES[shown]
+  const source = scene.slice(0, scene.lastIndexOf('</svg>')) + (busy ? marketSvg(busy) : '') + layer(people) + '</svg>'
+  const alt = ALT[shown] + (busy ? '; in the top-left corner a stall for each of the swarm\'s agents, empty while it works' : '')
+
+  return { source, alt }
+}
+
+// Check the swarm's log; store who is busy only when that changes, so the backdrop redraws only then.
+// A log that can't be read shows no market rather than break the theme.
+async function watchSwarm($: EngineInterface, fresh = false) {
+  let busy: string[] | null | undefined
+  try {
+    busy = await pollBusy($, fresh)
+  } catch {
+    busy = null
+  }
+  if (busy !== undefined && JSON.stringify(busy) !== JSON.stringify(await read($, market))) {
+    await update($, market, () => busy)
+  }
+}
 
 // The module's own timers (a reload starts them over, which is harmless: the next text re-arms it).
 let timer: Timer | undefined
@@ -131,6 +161,8 @@ export const register: Register = on => {
       $.ui.log(String(error))
       await $.theme.set(BASE)
     }
+    await watchSwarm($, true)
+    $.clock.every(POLL_MS, () => void watchSwarm($))
 
     return next(e)
   })
@@ -158,31 +190,15 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The market, and over it the small layer of the cast a click picks up: only that layer changes
-  // as someone is picked up or put down, so the market's own animation runs on undisturbed.
+  // One interactive Svg, as one frame keeps the market's animation smooth.
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') {
       return next(e)
     }
-    const { Box, Svg } = $.ui.resolve(e)
-    const shown = await read($, mode)
-    // What plugins beneath draw (e.g. swarm-board's agent market) goes on top, whichever order they load in.
-    const beneath = await next(e)
+    const { Svg } = $.ui.resolve(e)
+    const { source, alt } = backdrop(await read($, mode), await read($, crowd), await read($, market))
 
-    // The scene fills the window out of the flow; what plugins beneath draw stays in the flow, from the
-    // top-left, painted after it and so over it. (The engine refuses their node under a positioned Box.)
-    return (
-      <Box>
-        <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-          <Svg source={SCENES[shown]} alt={ALT[shown]} isInteractive />
-          <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-            {/* An image, not a frame: clicks reach ui.pointer anyway, and one frame (the scene) is enough. */}
-            <Svg source={layer(await read($, crowd))} alt="A few shoppers a click can pick up and put down" />
-          </Box>
-        </Box>
-        {beneath}
-      </Box>
-    )
+    return <Svg source={source} alt={alt} isInteractive />
   })
 
   // A click on someone picks them up (scared); the next click puts them down there (happy or dizzy).

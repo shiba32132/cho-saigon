@@ -15,6 +15,7 @@ export type Crowd = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'cho-saigon': { mode: MarketMode; crowd: Crowd }
+    // market: the swarm's busy agent slots, or null with no swarm log.
+    'cho-saigon': { mode: MarketMode; crowd: Crowd; market: string[] | null }
   }
 }
