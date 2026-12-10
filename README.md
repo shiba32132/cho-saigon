@@ -20,11 +20,9 @@ claude plugin install cho-saigon --marketplace shiba32132/cho-saigon
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `shiba32132/cho-saigon`, then Add plugin.
 
-This repository is private: it installs only for people who can read it on GitHub and whose machine already holds a git credential for github.com (an SSH key, or `gh auth login` then `gh auth setup-git`).
-
 ### Cloud sessions
 
-To have the theme in every cloud session of a repository, add this to that repository's `.claude/settings.json` (the cloud environment needs read access to this private repository):
+To have the theme in every cloud session of a repository, add this to that repository's `.claude/settings.json`:
 
 ```json
 {
